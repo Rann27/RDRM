@@ -1,0 +1,44 @@
+# Backend Laravel
+backend-laravel/vendor/
+backend-laravel/node_modules/
+backend-laravel/.env
+backend-laravel/storage/*.key
+backend-laravel/storage/logs/
+backend-laravel/storage/framework/cache/*
+backend-laravel/storage/framework/sessions/*
+backend-laravel/storage/framework/views/*
+backend-laravel/bootstrap/cache/*
+backend-laravel/public/storage
+backend-laravel/public/hot
+
+# Flutter
+drm-software-flutter/.dart_tool/
+drm-software-flutter/build/
+drm-software-flutter/.flutter-plugins
+drm-software-flutter/.flutter-plugins-dependencies
+drm-software-flutter/.packages
+drm-software-flutter/pubspec.lock
+
+reader-software-flutter/.dart_tool/
+reader-software-flutter/build/
+reader-software-flutter/.flutter-plugins
+reader-software-flutter/.flutter-plugins-dependencies
+reader-software-flutter/.packages
+reader-software-flutter/pubspec.lock
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# OS
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.temp
+*.log
