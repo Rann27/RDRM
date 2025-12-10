@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:path/path.dart' as path;
 import 'package:pointycastle/export.dart';
+import 'package:crypto/crypto.dart';
 import 'crypto_service.dart';
+import 'drm_api_service.dart';
 
 class DRMService {
   // RSA key pair (in production, server should hold private key)
@@ -15,10 +17,11 @@ class DRMService {
   }
 
   // Encrypt a file and create DRM protected file
-  static Future<File> encryptFile({
+  static Future<Map<String, dynamic>> encryptFile({
     required File inputFile,
     required String outputPath,
-    required int productId,
+    required String title,
+    required String description,
     required EncryptionAlgorithm algorithm,
     String version = '1.0',
     Function(double)? onProgress,
@@ -56,39 +59,82 @@ class DRMService {
       encryptedData =
           await DRMCrypto.encryptWithTwofish(fileData, symmetricKey);
     }
-    onProgress?.call(0.6);
+    onProgress?.call(0.5);
 
     // Encrypt symmetric key with RSA
-    final rsaKeyPair = getRSAKeyPair();
-    final encryptedKey = DRMCrypto.encryptKeyWithRSA(
-      symmetricKey,
-      rsaKeyPair.publicKey,
-    );
-    onProgress?.call(0.7);
+    // final rsaKeyPair = getRSAKeyPair();
+    // final encryptedKey = DRMCrypto.encryptKeyWithRSA(
+    //   symmetricKey,
+    //   rsaKeyPair.publicKey,
+    // );
+    // onProgress?.call(0.6);
 
-    // Create DRM header
+    // For now, send the raw symmetric key because Reader software expects it
+    // and we don't have a mechanism to share the Private Key yet.
+    final encryptedKey = symmetricKey;
+
+    // SECURITY FIX: Do NOT put the key in the file header.
+    // The key should only be stored in the secure backend server.
+    // The file header only needs the Product ID so the Reader knows what to ask the server for.
+    final emptyKeyForHeader = Uint8List(0);
+
+    // Create DRM header (use 0 as placeholder product_id, will be assigned by server)
     final header = DRMCrypto.createDRMHeader(
-      productId: productId,
-      encryptedKey: encryptedKey,
+      productId: 0, // Placeholder - will be assigned by server
+      encryptedKey: emptyKeyForHeader, // Empty key in file header
       algorithm: algorithm,
       fileType: fileType,
       version: version,
     );
-    onProgress?.call(0.8);
+    onProgress?.call(0.7);
 
     // Combine header + encrypted data
     final outputData = BytesBuilder();
     outputData.add(header);
     outputData.add(encryptedData);
 
+    final finalData = outputData.toBytes();
+
     // Write to output file
     final outputFileName =
         path.basenameWithoutExtension(inputFile.path) + outputExtension;
     final outputFile = File(path.join(outputPath, outputFileName));
-    await outputFile.writeAsBytes(outputData.toBytes());
+    await outputFile.writeAsBytes(finalData);
+    onProgress?.call(0.8);
+
+    // Calculate SHA256 hash of encrypted file
+    final fileHash = sha256.convert(finalData).toString();
+
+    // Upload product metadata to backend server
+    final result = await DRMApiService.storeEncryptedProduct(
+      productType: fileType,
+      title: title,
+      version: version,
+      description: description,
+      encryptedKey: base64.encode(encryptedKey),
+      algorithm: algorithm == EncryptionAlgorithm.AES ? 'AES' : 'Twofish',
+      originalFilename: path.basename(inputFile.path),
+      encryptedFilename: outputFileName,
+      fileSize: finalData.length,
+      fileHash: fileHash,
+    );
+
+    if (result['success']) {
+      // Update product_id in DRM file header
+      final productId = result['product_id'] as int;
+      await DRMCrypto.updateProductIdInFile(outputFile, productId);
+
+      print('✅ Product ID updated in file: $productId');
+    }
+
     onProgress?.call(1.0);
 
-    return outputFile;
+    return {
+      'success': result['success'],
+      'file': outputFile,
+      'product_id': result['product_id'],
+      'message': result['message'],
+    };
   }
 
   // Decrypt a DRM protected file

@@ -43,7 +43,7 @@ class User extends Authenticatable implements JWTSubject
     public function products()
     {
         return $this->belongsToMany(Product::class, 'user_product_access')
-            ->withPivot('granted_at', 'revoked_at')
+            ->withPivot('granted_at', 'expires_at', 'revoked_at')
             ->withTimestamps();
     }
 
@@ -57,6 +57,10 @@ class User extends Authenticatable implements JWTSubject
         return $this->products()
             ->where('product_id', $productId)
             ->whereNull('user_product_access.revoked_at')
+            ->where(function ($query) {
+                $query->whereNull('user_product_access.expires_at')
+                      ->orWhere('user_product_access.expires_at', '>', now());
+            })
             ->exists();
     }
 }

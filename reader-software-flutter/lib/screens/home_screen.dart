@@ -14,7 +14,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  int _selectedIndex = 0;
 
   @override
   void initState() {
@@ -52,7 +51,7 @@ class _HomeScreenState extends State<HomeScreen>
             onPressed: libraryProvider.loadLocalFiles,
           ),
           // User menu
-          PopupMenuButton(
+          PopupMenuButton<String>(
             icon: CircleAvatar(
               backgroundColor: theme.colorScheme.primary,
               child: Text(
@@ -63,8 +62,8 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ),
-            itemBuilder: (context) => [
-              PopupMenuItem(
+            itemBuilder: (context) => <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
                 enabled: false,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -81,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
               const PopupMenuDivider(),
-              PopupMenuItem(
+              PopupMenuItem<String>(
                 onTap: () => authProvider.logout(),
                 child: const Row(
                   children: [

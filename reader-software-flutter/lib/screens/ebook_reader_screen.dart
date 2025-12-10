@@ -1,7 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:flutter_pdfview/flutter_pdfview.dart';
+import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
+import 'package:epub_view/epub_view.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
@@ -27,6 +27,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
   File? _decryptedFile;
   int _currentPage = 0;
   int _totalPages = 0;
+  EpubController? _epubController;
 
   @override
   void initState() {
@@ -54,16 +55,52 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
         return;
       }
 
+      // Determine file type from magic bytes
+      String extension = '.epub'; // Default
+
+      print('📦 Decrypted data length: ${decryptedData.length}');
+      if (decryptedData.isNotEmpty) {
+        print('📦 First 4 bytes: ${decryptedData.sublist(0, 4)}');
+        // Check for ZIP/EPUB magic bytes: PK.. (0x50, 0x4B, 0x03, 0x04)
+        if (decryptedData[0] == 0x50 && decryptedData[1] == 0x4B) {
+          print('✅ Detected ZIP/EPUB header');
+        } else if (decryptedData.length > 4 &&
+            decryptedData[0] == 0x25 &&
+            decryptedData[1] == 0x50 &&
+            decryptedData[2] == 0x44 &&
+            decryptedData[3] == 0x46) {
+          print('✅ Detected PDF header');
+          extension = '.pdf';
+        } else {
+          print('⚠️ Unknown file header - Decryption might be corrupted');
+        }
+      }
+
       // Save to temp file
       final tempDir = await getTemporaryDirectory();
-      final extension = path.extension(widget.drmFile.path).contains('pdf')
-          ? '.pdf'
-          : '.epub';
       final tempFile = File(
         path.join(tempDir.path,
             'temp_${DateTime.now().millisecondsSinceEpoch}$extension'),
       );
       await tempFile.writeAsBytes(decryptedData);
+
+      // Initialize EPUB controller if needed
+      if (extension == '.epub') {
+        print('📖 Initializing EPUB controller with openData...');
+
+        try {
+          _epubController = EpubController(
+            document: EpubDocument.openData(decryptedData),
+          );
+        } catch (e) {
+          print('❌ Error initializing EPUB controller: $e');
+          if (e.toString().contains('RangeError')) {
+            throw Exception(
+                'EPUB Parsing Error: The viewer cannot parse the navigation structure of this specific EPUB file. Please try a different EPUB file.');
+          }
+          rethrow;
+        }
+      }
 
       setState(() {
         _decryptedFile = tempFile;
@@ -81,6 +118,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
   void dispose() {
     // Clean up temp file
     _decryptedFile?.deleteSync();
+    _epubController?.dispose();
     super.dispose();
   }
 
@@ -150,36 +188,63 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
                   ),
                 )
               : _decryptedFile != null && _decryptedFile!.path.endsWith('.pdf')
-                  ? PDFView(
-                      filePath: _decryptedFile!.path,
-                      enableSwipe: true,
-                      swipeHorizontal: false,
-                      autoSpacing: true,
-                      pageFling: true,
-                      pageSnap: true,
-                      onRender: (pages) {
+                  ? SfPdfViewer.memory(
+                      _decryptedFile!.readAsBytesSync(),
+                      onDocumentLoaded: (PdfDocumentLoadedDetails details) {
                         setState(() {
-                          _totalPages = pages ?? 0;
+                          _totalPages = details.document.pages.count;
                         });
                       },
-                      onPageChanged: (page, total) {
+                      onPageChanged: (PdfPageChangedDetails details) {
                         setState(() {
-                          _currentPage = page ?? 0;
+                          _currentPage = details.newPageNumber - 1;
                         });
                       },
-                      onError: (error) {
+                      onDocumentLoadFailed:
+                          (PdfDocumentLoadFailedDetails details) {
+                        print('PDF Load Failed: ${details.error}');
+                        print('Description: ${details.description}');
                         setState(() {
-                          _errorMessage = error.toString();
+                          _errorMessage =
+                              '${details.error}\n${details.description}';
                         });
                       },
                     )
-                  : Center(
-                      child: Text(
-                        'EPUB viewer not fully implemented.\nFile decrypted successfully!',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleLarge,
-                      ),
-                    ),
+                  : _epubController != null
+                      ? EpubView(
+                          controller: _epubController!,
+                          builders: EpubViewBuilders<DefaultBuilderOptions>(
+                            options: const DefaultBuilderOptions(),
+                            errorBuilder: (_, error) => Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16.0),
+                                child: Text(
+                                  'EPUB Error: $error',
+                                  textAlign: TextAlign.center,
+                                  style:
+                                      TextStyle(color: theme.colorScheme.error),
+                                ),
+                              ),
+                            ),
+                          ),
+                          onDocumentLoaded: (document) {
+                            setState(() {
+                              // _totalPages = document.chapters.length; // Not exactly pages, but chapters
+                            });
+                          },
+                          onChapterChanged: (value) {
+                            setState(() {
+                              // _currentPage = value?.chapterNumber ?? 0;
+                            });
+                          },
+                        )
+                      : Center(
+                          child: Text(
+                            'Failed to initialize EPUB viewer.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleLarge,
+                          ),
+                        ),
     );
   }
 }

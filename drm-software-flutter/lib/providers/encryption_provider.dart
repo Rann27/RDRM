@@ -46,7 +46,11 @@ class EncryptionProvider with ChangeNotifier {
     }
   }
 
-  Future<void> encryptFile(int productId) async {
+  Future<void> encryptFile({
+    required String title,
+    required String description,
+    String version = '1.0',
+  }) async {
     if (_selectedFile == null) {
       _errorMessage = 'Please select a file first';
       notifyListeners();
@@ -64,30 +68,40 @@ class EncryptionProvider with ChangeNotifier {
       final directory = await getApplicationDocumentsDirectory();
       final outputPath = directory.path;
 
-      // Encrypt file
-      final encryptedFile = await DRMService.encryptFile(
+      // Encrypt file and upload to server
+      final result = await DRMService.encryptFile(
         inputFile: _selectedFile!,
         outputPath: outputPath,
-        productId: productId,
+        title: title,
+        description: description,
         algorithm: _selectedAlgorithm,
+        version: version,
         onProgress: (progress) {
           _progress = progress;
           notifyListeners();
         },
       );
 
-      _outputFile = encryptedFile;
+      if (result['success']) {
+        _outputFile = result['file'];
 
-      // Get file info
-      final fileInfo = await DRMService.getDRMFileInfo(encryptedFile);
-      _encryptedFiles.add({
-        'file': encryptedFile,
-        'info': fileInfo,
-        'created': DateTime.now(),
-      });
+        // Get file info
+        final fileInfo = await DRMService.getDRMFileInfo(_outputFile!);
+        fileInfo['product_id'] = result['product_id'];
+        fileInfo['title'] = title;
 
-      _isEncrypting = false;
-      notifyListeners();
+        _encryptedFiles.add({
+          'file': _outputFile!,
+          'info': fileInfo,
+          'created': DateTime.now(),
+        });
+
+        _isEncrypting = false;
+        notifyListeners();
+      } else {
+        throw Exception(
+            result['message'] ?? 'Failed to encrypt and store product');
+      }
     } catch (e) {
       _errorMessage = 'Encryption failed: $e';
       _isEncrypting = false;

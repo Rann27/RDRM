@@ -1,9 +1,9 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../providers/encryption_provider.dart';
-import '../services/crypto_service.dart';
 import '../widgets/file_selector.dart';
 import '../widgets/algorithm_selector.dart';
 import '../widgets/encryption_button.dart';
@@ -17,11 +17,15 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _productIdController = TextEditingController(text: '1');
+  final _titleController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  final _versionController = TextEditingController(text: '1.0');
 
   @override
   void dispose() {
-    _productIdController.dispose();
+    _titleController.dispose();
+    _descriptionController.dispose();
+    _versionController.dispose();
     super.dispose();
   }
 
@@ -76,20 +80,21 @@ class _HomeScreenState extends State<HomeScreen> {
                         const AlgorithmSelectorWidget(),
                         const SizedBox(height: 24),
 
-                        // Product ID Input
-                        _buildProductIdInput(theme),
+                        // Product Metadata Inputs
+                        _buildMetadataInputs(theme),
                         const SizedBox(height: 32),
 
                         // Encrypt Button
                         EncryptionButton(
                           onPressed: provider.selectedFile != null &&
-                                  !provider.isEncrypting
+                                  !provider.isEncrypting &&
+                                  _titleController.text.isNotEmpty
                               ? () {
-                                  final productId = int.tryParse(
-                                        _productIdController.text,
-                                      ) ??
-                                      1;
-                                  provider.encryptFile(productId);
+                                  provider.encryptFile(
+                                    title: _titleController.text,
+                                    description: _descriptionController.text,
+                                    version: _versionController.text,
+                                  );
                                 }
                               : null,
                         ),
@@ -165,24 +170,56 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildProductIdInput(ThemeData theme) {
+  Widget _buildMetadataInputs(ThemeData theme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Product ID',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
+          'Product Information',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
+
+        // Title
         TextField(
-          controller: _productIdController,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          controller: _titleController,
           decoration: InputDecoration(
-            hintText: 'Enter product ID',
-            prefixIcon: const Icon(Icons.tag),
+            labelText: 'Title *',
+            hintText: 'e.g., My Ebook - Chapter 1',
+            prefixIcon: const Icon(Icons.title),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            filled: true,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Description
+        TextField(
+          controller: _descriptionController,
+          maxLines: 3,
+          decoration: InputDecoration(
+            labelText: 'Description',
+            hintText: 'Product description...',
+            prefixIcon: const Icon(Icons.description),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            filled: true,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Version
+        TextField(
+          controller: _versionController,
+          decoration: InputDecoration(
+            labelText: 'Version',
+            hintText: '1.0',
+            prefixIcon: const Icon(Icons.numbers),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
             ),

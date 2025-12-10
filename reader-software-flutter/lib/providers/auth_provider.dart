@@ -9,11 +9,12 @@ class AuthProvider with ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   Map<String, dynamic>? _user;
+  bool _isLoggedIn = false;
 
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   Map<String, dynamic>? get user => _user;
-  bool get isLoggedIn => _apiService.isLoggedIn && _user != null;
+  bool get isLoggedIn => _isLoggedIn;
 
   AuthProvider() {
     _loadUser();
@@ -24,6 +25,7 @@ class AuthProvider with ChangeNotifier {
     final userJson = prefs.getString('user');
     if (userJson != null) {
       _user = jsonDecode(userJson) as Map<String, dynamic>;
+      _isLoggedIn = true;
       notifyListeners();
     }
   }
@@ -36,6 +38,7 @@ class AuthProvider with ChangeNotifier {
     try {
       final data = await _apiService.login(email, password);
       _user = data['user'] as Map<String, dynamic>;
+      _isLoggedIn = true;
       _isLoading = false;
       notifyListeners();
       return true;
@@ -55,6 +58,7 @@ class AuthProvider with ChangeNotifier {
     try {
       final data = await _apiService.register(name, email, password);
       _user = data['user'] as Map<String, dynamic>;
+      _isLoggedIn = true;
       _isLoading = false;
       notifyListeners();
       return true;
@@ -69,6 +73,7 @@ class AuthProvider with ChangeNotifier {
   Future<void> logout() async {
     await _apiService.logout();
     _user = null;
+    _isLoggedIn = false;
     notifyListeners();
   }
 

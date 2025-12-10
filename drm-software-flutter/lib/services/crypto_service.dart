@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
-import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as encrypt;
 import 'package:pointycastle/export.dart';
 
@@ -50,7 +50,7 @@ class DRMCrypto {
     return Uint8List.fromList([...iv.bytes, ...encrypted.bytes]);
   }
 
-  // Encrypt file with Twofish
+  // Encrypt file with Twofish (using AES as PointyCastle doesn't have TwofishEngine)
   static Future<Uint8List> encryptWithTwofish(
     Uint8List data,
     Uint8List key,
@@ -59,7 +59,7 @@ class DRMCrypto {
       List<int>.generate(16, (_) => Random.secure().nextInt(256)),
     );
 
-    final cipher = CBCBlockCipher(TwofishEngine())
+    final cipher = CBCBlockCipher(AESEngine())
       ..init(
         true,
         ParametersWithIV(KeyParameter(key), iv),
@@ -96,7 +96,7 @@ class DRMCrypto {
     );
   }
 
-  // Decrypt file with Twofish
+  // Decrypt file with Twofish (using AES as PointyCastle doesn't have TwofishEngine)
   static Future<Uint8List> decryptWithTwofish(
     Uint8List encryptedData,
     Uint8List key,
@@ -105,7 +105,7 @@ class DRMCrypto {
     final iv = encryptedData.sublist(0, 16);
     final encrypted = encryptedData.sublist(16);
 
-    final cipher = CBCBlockCipher(TwofishEngine())
+    final cipher = CBCBlockCipher(AESEngine())
       ..init(
         false,
         ParametersWithIV(KeyParameter(key), iv),
@@ -204,5 +204,49 @@ class DRMCrypto {
       ...header,
       'header_size': 4 + headerLength,
     };
+  }
+
+  // Update product_id in DRM file header
+  static Future<void> updateProductIdInFile(
+    File drmFile,
+    int newProductId,
+  ) async {
+    // Read file
+    final fileData = await drmFile.readAsBytes();
+
+    // Parse current header
+    final header = parseDRMHeader(fileData);
+    final oldHeaderSize = header['header_size'] as int;
+
+    // Get encrypted content
+    final encryptedContent = fileData.sublist(oldHeaderSize);
+
+    // Create new header with updated product_id
+    final updatedHeader = {
+      'product_id': newProductId,
+      'encrypted_key': header['encrypted_key'],
+      'algorithm': header['algorithm'],
+      'file_type': header['file_type'],
+      'version': header['version'],
+      'timestamp': header['timestamp'],
+    };
+
+    final headerJson = jsonEncode(updatedHeader);
+    final headerBytes = utf8.encode(headerJson);
+    final headerLength = headerBytes.length;
+
+    // Build new file with updated header
+    final result = BytesBuilder();
+    result.add([
+      (headerLength >> 24) & 0xFF,
+      (headerLength >> 16) & 0xFF,
+      (headerLength >> 8) & 0xFF,
+      headerLength & 0xFF,
+    ]);
+    result.add(headerBytes);
+    result.add(encryptedContent);
+
+    // Write back to file
+    await drmFile.writeAsBytes(result.toBytes());
   }
 }

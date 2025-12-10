@@ -29,14 +29,16 @@ class AuthController extends Controller
             'password' => Hash::make($request->password),
         ]);
 
-        $token = auth('api')->login($user);
+        // Login user automatically with session
+        Auth::guard('web')->login($user, true); // remember = true for permanent session
+
+        // Regenerate session for security
+        $request->session()->regenerate();
 
         return response()->json([
             'message' => 'User successfully registered',
             'user' => $user,
-            'access_token' => $token,
-            'token_type' => 'bearer',
-            'expires_in' => auth('api')->factory()->getTTL() * 60
+            'session_lifetime' => config('session.lifetime'),
         ], 201);
     }
 
@@ -45,6 +47,7 @@ class AuthController extends Controller
         $validator = Validator::make($request->all(), [
             'email' => 'required|email',
             'password' => 'required|string',
+            'remember' => 'boolean', // Optional, default to true for permanent session
         ]);
 
         if ($validator->fails()) {
@@ -52,29 +55,51 @@ class AuthController extends Controller
         }
 
         $credentials = $request->only('email', 'password');
+        $remember = $request->input('remember', true); // Default to permanent login
 
-        if (!$token = auth('api')->attempt($credentials)) {
+        // Use web auth guard for session-based authentication
+        if (!Auth::guard('web')->attempt($credentials, $remember)) {
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        $user = auth('api')->user();
+        $user = Auth::guard('web')->user();
 
         if (!$user->is_active) {
-            auth('api')->logout();
+            Auth::guard('web')->logout();
             return response()->json(['error' => 'Account is inactive'], 403);
         }
 
-        return $this->respondWithToken($token);
+        // Regenerate session for security
+        $request->session()->regenerate();
+
+        return response()->json([
+            'message' => 'Successfully logged in',
+            'user' => $user,
+            'session_lifetime' => config('session.lifetime'),
+        ]);
     }
 
     public function me()
     {
-        return response()->json(auth('api')->user());
+        $user = Auth::guard('web')->user();
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated'], 401);
+        }
+        return response()->json($user);
     }
 
-    public function logout()
+    public function logout(Request $request)
     {
-        auth('api')->logout();
+        $user = Auth::guard('web')->user();
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated'], 401);
+        }
+        
+        Auth::guard('web')->logout();
+        
+        // Invalidate session
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
         return response()->json(['message' => 'Successfully logged out']);
     }

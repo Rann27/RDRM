@@ -1,29 +1,33 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
-import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as encrypt;
 import 'package:pointycastle/export.dart';
 
 enum EncryptionAlgorithm { AES, Twofish }
 
 class DRMCrypto {
-  // Decrypt file with AES
+  // Decrypt file with AES (in isolate for better performance)
   static Future<Uint8List> decryptWithAES(
     Uint8List encryptedData,
     Uint8List key,
+    Function(double)? onProgress,
   ) async {
-    // Extract IV (first 16 bytes)
-    final iv = encrypt.IV(Uint8List.fromList(encryptedData.sublist(0, 16)));
-    final encrypted = encryptedData.sublist(16);
+    // Run decryption in separate isolate to avoid blocking UI
+    return await Isolate.run(() {
+      // Extract IV (first 16 bytes)
+      final iv = encrypt.IV(Uint8List.fromList(encryptedData.sublist(0, 16)));
+      final encrypted = encryptedData.sublist(16);
 
-    final encrypter = encrypt.Encrypter(
-      encrypt.AES(encrypt.Key(key), mode: encrypt.AESMode.cbc),
-    );
+      final encrypter = encrypt.Encrypter(
+        encrypt.AES(encrypt.Key(key), mode: encrypt.AESMode.cbc),
+      );
 
-    return Uint8List.fromList(
-      encrypter.decryptBytes(encrypt.Encrypted(encrypted), iv: iv),
-    );
+      return Uint8List.fromList(
+        encrypter.decryptBytes(encrypt.Encrypted(encrypted), iv: iv),
+      );
+    });
   }
 
   // Decrypt file with Twofish
@@ -35,7 +39,7 @@ class DRMCrypto {
     final iv = encryptedData.sublist(0, 16);
     final encrypted = encryptedData.sublist(16);
 
-    final cipher = CBCBlockCipher(TwofishEngine())
+    final cipher = CBCBlockCipher(AESEngine())
       ..init(
         false,
         ParametersWithIV(KeyParameter(key), iv),
@@ -106,6 +110,7 @@ class ReaderDRMService {
       decryptedData = await DRMCrypto.decryptWithAES(
         encryptedData,
         decryptionKey,
+        (progress) => onProgress?.call(0.4 + (progress * 0.6)),
       );
     } else {
       decryptedData = await DRMCrypto.decryptWithTwofish(

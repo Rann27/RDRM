@@ -47,14 +47,20 @@ class LibraryProvider with ChangeNotifier {
       for (final file in files) {
         try {
           final info = await ReaderDRMService.getDRMFileInfo(file);
+          print('📁 Loaded file: ${path.basename(file.path)}');
+          print(
+              '   Type: ${info['file_type']}, Product ID: ${info['product_id']}');
           _localFiles.add({
             'file': file,
             'info': info,
           });
         } catch (e) {
-          // Skip invalid files
+          print('⚠️ Failed to load ${path.basename(file.path)}: $e');
         }
       }
+
+      print('📊 Total files loaded: ${_localFiles.length}');
+      print('   Ebooks: ${ebooks.length}, Videos: ${videos.length}');
 
       _isLoading = false;
       notifyListeners();
@@ -108,18 +114,28 @@ class LibraryProvider with ChangeNotifier {
       final info = await ReaderDRMService.getDRMFileInfo(drmFile);
       final productId = info['product_id'] as int;
 
+      print('📖 Attempting to decrypt file...');
+      print('   Product ID: $productId');
+
       // Check access
       final hasAccess = await _apiService.checkAccess(productId);
       if (!hasAccess) {
-        _errorMessage = 'You do not have access to this content';
+        _errorMessage =
+            'Access denied!\n\nProduct ID: $productId\n\nPlease check:\n1. Are you logged in?\n2. Do you have access to this product?\n3. Is the grant still valid?';
         notifyListeners();
         return null;
       }
 
+      print('✅ Access granted, getting decryption key...');
+
       // Get decryption key from server
       final keyData = await _apiService.getDecryptionKey(productId);
       final keyBase64 = keyData['drm_key'] as String;
+      print('🔑 Key Base64: $keyBase64');
       final decryptionKey = base64Decode(keyBase64);
+      print('🔑 Key Length: ${decryptionKey.length} bytes');
+
+      print('✅ Decryption key received, decrypting file...');
 
       // Decrypt file
       final decryptedData = await ReaderDRMService.decryptFile(
@@ -127,6 +143,8 @@ class LibraryProvider with ChangeNotifier {
         decryptionKey: Uint8List.fromList(decryptionKey),
         onProgress: onProgress,
       );
+
+      print('✅ File decrypted successfully!');
 
       // Log access
       final fileType = info['file_type'] as String;
@@ -138,7 +156,8 @@ class LibraryProvider with ChangeNotifier {
 
       return decryptedData;
     } catch (e) {
-      _errorMessage = 'Failed to decrypt file: $e';
+      print('❌ Decryption error: $e');
+      _errorMessage = 'Failed to decrypt file:\n\n$e';
       notifyListeners();
       return null;
     }

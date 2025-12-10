@@ -6,16 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\AccessLog;
 use App\Models\Product;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 
 class DRMController extends Controller
 {
-    public function __construct()
-    {
-        $this->middleware('auth:api');
-    }
-
     /**
      * Check if user has access to a product
      */
@@ -29,7 +24,13 @@ class DRMController extends Controller
             return response()->json($validator->errors(), 422);
         }
 
-        $user = auth('api')->user();
+        // Explicitly use web guard for session-based auth
+        $user = Auth::guard('web')->user();
+
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated'], 401);
+        }
+
         $productId = $request->product_id;
 
         $hasAccess = $user->hasAccessToProduct($productId);
@@ -59,6 +60,12 @@ class DRMController extends Controller
      */
     public function getDecryptionKey(Request $request)
     {
+        // Check authentication using web guard
+        $user = Auth::guard('web')->user();
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated'], 401);
+        }
+
         $validator = Validator::make($request->all(), [
             'product_id' => 'required|exists:products,id',
             'device_id' => 'nullable|string',
@@ -68,7 +75,6 @@ class DRMController extends Controller
             return response()->json($validator->errors(), 422);
         }
 
-        $user = auth('api')->user();
         $productId = $request->product_id;
 
         if (!$user->hasAccessToProduct($productId)) {
@@ -88,16 +94,10 @@ class DRMController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
-        // Decrypt the DRM key
-        try {
-            $decryptedKey = Crypt::decryptString($product->drm_key);
-        } catch (\Exception $e) {
-            return response()->json(['error' => 'Failed to decrypt key'], 500);
-        }
-
+        // Return the encrypted key (already base64 encoded)
         return response()->json([
             'product_id' => $product->id,
-            'drm_key' => $decryptedKey,
+            'drm_key' => $product->drm_key,
             'algorithm' => $product->algorithm,
             'product_type' => $product->product_type,
         ]);
@@ -108,6 +108,11 @@ class DRMController extends Controller
      */
     public function logRead(Request $request)
     {
+        $user = Auth::guard('web')->user();
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated'], 401);
+        }
+
         $validator = Validator::make($request->all(), [
             'product_id' => 'required|exists:products,id',
             'device_id' => 'nullable|string',
@@ -116,8 +121,6 @@ class DRMController extends Controller
         if ($validator->fails()) {
             return response()->json($validator->errors(), 422);
         }
-
-        $user = auth('api')->user();
 
         if (!$user->hasAccessToProduct($request->product_id)) {
             return response()->json(['error' => 'Access denied'], 403);
@@ -139,6 +142,11 @@ class DRMController extends Controller
      */
     public function logPlay(Request $request)
     {
+        $user = Auth::guard('web')->user();
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated'], 401);
+        }
+
         $validator = Validator::make($request->all(), [
             'product_id' => 'required|exists:products,id',
             'device_id' => 'nullable|string',
@@ -147,8 +155,6 @@ class DRMController extends Controller
         if ($validator->fails()) {
             return response()->json($validator->errors(), 422);
         }
-
-        $user = auth('api')->user();
 
         if (!$user->hasAccessToProduct($request->product_id)) {
             return response()->json(['error' => 'Access denied'], 403);
@@ -170,7 +176,10 @@ class DRMController extends Controller
      */
     public function myProducts()
     {
-        $user = auth('api')->user();
+        $user = Auth::guard('web')->user();
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated'], 401);
+        }
 
         $products = $user->products()
             ->whereNull('user_product_access.revoked_at')

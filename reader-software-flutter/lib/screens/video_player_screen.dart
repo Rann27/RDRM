@@ -1,10 +1,9 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:chewie/chewie.dart';
-import 'package:video_player/video_player.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../providers/library_provider.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
@@ -24,8 +23,7 @@ class VideoPlayerScreen extends StatefulWidget {
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   bool _isLoading = true;
   String? _errorMessage;
-  VideoPlayerController? _videoController;
-  ChewieController? _chewieController;
+  File? _tempFile;
 
   @override
   void initState() {
@@ -37,11 +35,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     final libraryProvider = context.read<LibraryProvider>();
 
     try {
+      print('🎬 Attempting to decrypt video file...');
+
       // Decrypt file
       final decryptedData = await libraryProvider.decryptFile(
         widget.drmFile,
         (progress) {
-          // Could show progress here
+          print(
+              '📊 Decryption progress: ${(progress * 100).toStringAsFixed(1)}%');
         },
       );
 
@@ -53,54 +54,52 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         return;
       }
 
+      print(
+          '✅ Video decrypted successfully! Size: ${decryptedData.length} bytes');
+
       // Save to temp file
       final tempDir = await getTemporaryDirectory();
-      final tempFile = File(
+      _tempFile = File(
         path.join(
           tempDir.path,
-          'temp_video_${DateTime.now().millisecondsSinceEpoch}.mp4',
+          'decrypted_${path.basenameWithoutExtension(widget.drmFile.path)}.mp4',
         ),
       );
-      await tempFile.writeAsBytes(decryptedData);
+      await _tempFile!.writeAsBytes(decryptedData);
 
-      // Initialize video player
-      _videoController = VideoPlayerController.file(tempFile);
-      await _videoController!.initialize();
-
-      _chewieController = ChewieController(
-        videoPlayerController: _videoController!,
-        autoPlay: true,
-        looping: false,
-        materialProgressColors: ChewieProgressColors(
-          playedColor: Theme.of(context).colorScheme.primary,
-          handleColor: Theme.of(context).colorScheme.primary,
-          backgroundColor: Colors.grey.shade300,
-          bufferedColor: Colors.grey.shade400,
-        ),
-        placeholder: Container(
-          color: Colors.black,
-          child: const Center(
-            child: CircularProgressIndicator(),
-          ),
-        ),
-        autoInitialize: true,
-      );
+      print('💾 Temp file saved: ${_tempFile!.path}');
 
       setState(() {
         _isLoading = false;
       });
-    } catch (e) {
+    } catch (e, stackTrace) {
+      print('❌ Error decrypting video: $e');
+      print('Stack trace: $stackTrace');
       setState(() {
-        _errorMessage = 'Failed to play video: $e';
+        _errorMessage = 'Failed to decrypt video: $e';
         _isLoading = false;
       });
     }
   }
 
+  Future<void> _openInPlayer() async {
+    if (_tempFile == null) return;
+
+    final uri = Uri.file(_tempFile!.path);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open video player')),
+        );
+      }
+    }
+  }
+
   @override
   void dispose() {
-    _chewieController?.dispose();
-    _videoController?.dispose();
+    // Don't delete file immediately so external player can use it
     super.dispose();
   }
 
@@ -109,27 +108,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
         title: Text(
           path.basenameWithoutExtension(widget.drmFile.path),
           style: const TextStyle(fontSize: 16),
         ),
-        backgroundColor: Colors.black87,
-        iconTheme: const IconThemeData(color: Colors.white),
+        backgroundColor: theme.colorScheme.primaryContainer,
       ),
       body: _isLoading
           ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const CircularProgressIndicator(color: Colors.white),
+                  const CircularProgressIndicator(),
                   const SizedBox(height: 16),
                   Text(
                     'Decrypting and loading video...',
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: Colors.white,
-                    ),
+                    style: theme.textTheme.bodyLarge,
                   ),
                 ],
               ),
@@ -141,18 +136,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.error_outline,
                           size: 64,
-                          color: Colors.white,
+                          color: theme.colorScheme.error,
                         ),
                         const SizedBox(height: 16),
                         Text(
                           _errorMessage!,
                           textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: Colors.white,
-                          ),
+                          style: theme.textTheme.bodyLarge,
                         ),
                         const SizedBox(height: 24),
                         ElevatedButton(
@@ -163,15 +156,57 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     ),
                   ),
                 )
-              : _chewieController != null
+              : _tempFile != null
                   ? Center(
-                      child: AspectRatio(
-                        aspectRatio: _videoController!.value.aspectRatio,
-                        child: Chewie(controller: _chewieController!),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.check_circle,
+                            size: 80,
+                            color: Colors.green,
+                          ),
+                          const SizedBox(height: 24),
+                          const Text(
+                            'Video Decrypted Successfully!',
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'File: ${path.basename(_tempFile!.path)}',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Size: ${(_tempFile!.lengthSync() / 1024 / 1024).toStringAsFixed(2)} MB',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 32),
+                          ElevatedButton.icon(
+                            onPressed: _openInPlayer,
+                            icon: const Icon(Icons.play_circle),
+                            label: const Text('Open in Default Video Player'),
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 32,
+                                vertical: 16,
+                              ),
+                              textStyle: const TextStyle(fontSize: 16),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Go Back'),
+                          ),
+                        ],
                       ),
                     )
                   : const Center(
-                      child: CircularProgressIndicator(color: Colors.white),
+                      child: CircularProgressIndicator(),
                     ),
     );
   }

@@ -19,6 +19,7 @@ class Product extends Model
         'original_filename',
         'encrypted_filename',
         'file_size',
+        'file_hash',
         'is_active',
     ];
 
