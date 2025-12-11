@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'package:epub_view/epub_view.dart';
 import 'package:path_provider/path_provider.dart';
@@ -28,6 +30,11 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
   int _currentPage = 0;
   int _totalPages = 0;
   EpubController? _epubController;
+  final PdfViewerController _pdfController = PdfViewerController();
+  double _epubFontSize = 16.0; // For EPUB zoom
+  double _pdfZoomLevel = 0.5; // Start at smaller zoom for PDF
+  double _customScale =
+      1.0; // Additional scale for PDF to bypass Syncfusion limits
 
   @override
   void initState() {
@@ -119,12 +126,15 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
     // Clean up temp file
     _decryptedFile?.deleteSync();
     _epubController?.dispose();
+    _pdfController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isPdf =
+        _decryptedFile != null && _decryptedFile!.path.endsWith('.pdf');
 
     return Scaffold(
       appBar: AppBar(
@@ -134,7 +144,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
         ),
         backgroundColor: theme.colorScheme.primaryContainer,
         actions: [
-          if (_totalPages > 0)
+          if (_totalPages > 0 && isPdf)
             Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -144,6 +154,25 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
                 ),
               ),
             ),
+          // Zoom controls
+          if (!_isLoading && _errorMessage == null) ...[
+            IconButton(
+              icon: const Icon(Icons.zoom_out),
+              onPressed: _zoomOut,
+              tooltip: 'Zoom Out',
+            ),
+            IconButton(
+              icon: const Icon(Icons.zoom_in),
+              onPressed: _zoomIn,
+              tooltip: 'Zoom In',
+            ),
+            if (isPdf)
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                onPressed: _resetZoom,
+                tooltip: 'Reset Zoom',
+              ),
+          ],
         ],
       ),
       body: _isLoading
@@ -162,89 +191,211 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
             )
           : _errorMessage != null
               ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          size: 64,
-                          color: theme.colorScheme.error,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          _errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                        const SizedBox(height: 24),
-                        ElevatedButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Go Back'),
-                        ),
-                      ],
-                    ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Decrypting and loading...',
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                    ],
                   ),
                 )
-              : _decryptedFile != null && _decryptedFile!.path.endsWith('.pdf')
-                  ? SfPdfViewer.memory(
-                      _decryptedFile!.readAsBytesSync(),
-                      onDocumentLoaded: (PdfDocumentLoadedDetails details) {
-                        setState(() {
-                          _totalPages = details.document.pages.count;
-                        });
-                      },
-                      onPageChanged: (PdfPageChangedDetails details) {
-                        setState(() {
-                          _currentPage = details.newPageNumber - 1;
-                        });
-                      },
-                      onDocumentLoadFailed:
-                          (PdfDocumentLoadFailedDetails details) {
-                        print('PDF Load Failed: ${details.error}');
-                        print('Description: ${details.description}');
-                        setState(() {
-                          _errorMessage =
-                              '${details.error}\n${details.description}';
-                        });
-                      },
+              : _errorMessage != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.error_outline,
+                              size: 64,
+                              color: theme.colorScheme.error,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              _errorMessage!,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyLarge,
+                            ),
+                            const SizedBox(height: 24),
+                            ElevatedButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Go Back'),
+                            ),
+                          ],
+                        ),
+                      ),
                     )
-                  : _epubController != null
-                      ? EpubView(
-                          controller: _epubController!,
-                          builders: EpubViewBuilders<DefaultBuilderOptions>(
-                            options: const DefaultBuilderOptions(),
-                            errorBuilder: (_, error) => Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: Text(
-                                  'EPUB Error: $error',
-                                  textAlign: TextAlign.center,
-                                  style:
-                                      TextStyle(color: theme.colorScheme.error),
+                  : Listener(
+                      onPointerSignal: (event) {
+                        if (event is PointerScrollEvent) {
+                          // Check if Ctrl is pressed
+                          if (HardwareKeyboard.instance.isControlPressed) {
+                            if (event.scrollDelta.dy < 0) {
+                              // Scroll up = Zoom in
+                              _zoomIn();
+                            } else if (event.scrollDelta.dy > 0) {
+                              // Scroll down = Zoom out
+                              _zoomOut();
+                            }
+                          }
+                        }
+                      },
+                      child: _decryptedFile != null &&
+                              _decryptedFile!.path.endsWith('.pdf')
+                          ? Center(
+                              child: SizedBox(
+                                width: MediaQuery.of(context).size.width *
+                                    _customScale,
+                                child: SfPdfViewer.memory(
+                                  _decryptedFile!.readAsBytesSync(),
+                                  controller: _pdfController,
+                                  initialZoomLevel: 1.0,
+                                  maxZoomLevel: 10.0,
+                                  enableDoubleTapZooming: false,
+                                  canShowScrollHead: false,
+                                  pageLayoutMode: PdfPageLayoutMode.continuous,
+                                  onDocumentLoaded:
+                                      (PdfDocumentLoadedDetails details) {
+                                    setState(() {
+                                      _totalPages =
+                                          details.document.pages.count;
+                                    });
+                                  },
+                                  onPageChanged:
+                                      (PdfPageChangedDetails details) {
+                                    setState(() {
+                                      _currentPage = details.newPageNumber - 1;
+                                    });
+                                  },
+                                  onDocumentLoadFailed:
+                                      (PdfDocumentLoadFailedDetails details) {
+                                    print('PDF Load Failed: ${details.error}');
+                                    print(
+                                        'Description: ${details.description}');
+                                    setState(() {
+                                      _errorMessage =
+                                          '${details.error}\n${details.description}';
+                                    });
+                                  },
                                 ),
                               ),
-                            ),
-                          ),
-                          onDocumentLoaded: (document) {
-                            setState(() {
-                              // _totalPages = document.chapters.length; // Not exactly pages, but chapters
-                            });
-                          },
-                          onChapterChanged: (value) {
-                            setState(() {
-                              // _currentPage = value?.chapterNumber ?? 0;
-                            });
-                          },
-                        )
-                      : Center(
-                          child: Text(
-                            'Failed to initialize EPUB viewer.',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleLarge,
-                          ),
-                        ),
+                            )
+                          : _epubController != null
+                              ? EpubView(
+                                  controller: _epubController!,
+                                  builders:
+                                      EpubViewBuilders<DefaultBuilderOptions>(
+                                    options: DefaultBuilderOptions(
+                                      textStyle: TextStyle(
+                                        fontSize: _epubFontSize,
+                                        height: 1.5,
+                                      ),
+                                    ),
+                                    chapterDividerBuilder: (_) =>
+                                        const Divider(),
+                                    errorBuilder: (_, error) => Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(16.0),
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.error_outline,
+                                              size: 48,
+                                              color: theme.colorScheme.error,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            Text(
+                                              'EPUB Error: $error',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: theme.colorScheme.error,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  onDocumentLoaded: (document) {
+                                    print(
+                                        '📖 EPUB Document loaded successfully');
+                                  },
+                                  onChapterChanged: (value) {
+                                    print(
+                                        '📖 Chapter changed: ${value?.chapterNumber}');
+                                  },
+                                )
+                              : Center(
+                                  child: Text(
+                                    'Failed to initialize EPUB viewer.',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.titleLarge,
+                                  ),
+                                ),
+                    ),
     );
+  }
+
+  void _zoomIn() {
+    setState(() {
+      if (_decryptedFile != null && _decryptedFile!.path.endsWith('.pdf')) {
+        if (_customScale < 1.0) {
+          _customScale = (_customScale + 0.1).clamp(0.1, 1.0);
+        } else {
+          double newZoom = _pdfController.zoomLevel + 0.1;
+          if (newZoom <= 10.0) {
+            _pdfController.zoomLevel = newZoom;
+          }
+        }
+      } else {
+        // EPUB font size increase
+        _epubFontSize = (_epubFontSize + 2).clamp(12.0, 32.0);
+        _refreshEpubView();
+      }
+    });
+  }
+
+  void _zoomOut() {
+    setState(() {
+      if (_decryptedFile != null && _decryptedFile!.path.endsWith('.pdf')) {
+        if (_pdfController.zoomLevel > 1.0) {
+          double newZoom = _pdfController.zoomLevel - 0.1;
+          if (newZoom < 1.0) newZoom = 1.0;
+          _pdfController.zoomLevel = newZoom;
+        } else {
+          _customScale = (_customScale - 0.1).clamp(0.1, 1.0);
+        }
+      } else {
+        // EPUB font size decrease
+        _epubFontSize = (_epubFontSize - 2).clamp(12.0, 32.0);
+        // Recreate EPUB controller with new font size
+        _refreshEpubView();
+      }
+    });
+  }
+
+  void _resetZoom() {
+    setState(() {
+      if (_decryptedFile != null && _decryptedFile!.path.endsWith('.pdf')) {
+        _pdfController.zoomLevel = 1.0;
+        _customScale = 1.0;
+      } else {
+        _epubFontSize = 16.0;
+        _refreshEpubView();
+      }
+    });
+  }
+
+  void _refreshEpubView() {
+    // Force rebuild of EPUB view with new font size
+    // The EpubView will automatically re-render with updated DefaultBuilderOptions
+    setState(() {});
   }
 }

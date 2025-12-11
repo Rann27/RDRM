@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class DRMApiService {
-  static const String baseUrl = 'http://127.0.0.1:8000/api/v1';
+  static const String baseUrl = 'https://vyldo.my.id/api/v1';
 
   /// Store encrypted product to backend server
   static Future<Map<String, dynamic>> storeEncryptedProduct({

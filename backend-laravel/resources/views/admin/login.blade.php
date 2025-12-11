@@ -165,7 +165,7 @@
                     id="email" 
                     name="email" 
                     class="form-control" 
-                    value="{{ old('email', 'admin@drm.com') }}"
+                    value="{{ old('email') }}"
                     required 
                     autofocus
                 >
@@ -178,7 +178,6 @@
                     id="password" 
                     name="password" 
                     class="form-control" 
-                    value="admin123"
                     required
                 >
             </div>
@@ -188,12 +187,6 @@
                 <span class="spinner"></span>
             </button>
         </form>
-
-        <div style="margin-top: 1rem; padding: 0.75rem; background: #f8f9fa; border-radius: 6px; font-size: 0.875rem; color: #666;">
-            <strong>Default Admin:</strong><br>
-            Email: admin@drm.com<br>
-            Password: admin123
-        </div>
     </div>
 
     <script>

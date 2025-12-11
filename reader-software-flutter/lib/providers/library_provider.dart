@@ -163,6 +163,29 @@ class LibraryProvider with ChangeNotifier {
     }
   }
 
+  Future<bool> deleteFile(Map<String, dynamic> fileData) async {
+    try {
+      final file = fileData['file'] as File;
+
+      // Delete physical file
+      if (await file.exists()) {
+        await file.delete();
+        print('🗑️ Deleted file: ${path.basename(file.path)}');
+      }
+
+      // Remove from list
+      _localFiles.remove(fileData);
+      notifyListeners();
+
+      return true;
+    } catch (e) {
+      print('❌ Failed to delete file: $e');
+      _errorMessage = 'Failed to delete file: $e';
+      notifyListeners();
+      return false;
+    }
+  }
+
   void clearError() {
     _errorMessage = null;
     notifyListeners();

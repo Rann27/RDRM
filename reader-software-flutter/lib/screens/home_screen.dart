@@ -36,7 +36,7 @@ class _HomeScreenState extends State<HomeScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'DRM Reader',
+          'RDRM Reader',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             color: theme.colorScheme.onPrimaryContainer,

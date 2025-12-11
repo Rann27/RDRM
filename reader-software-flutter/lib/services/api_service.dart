@@ -7,7 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://127.0.0.1:8000/api/v1';
+  static const String baseUrl = 'https://vyldo.my.id/api/v1';
   static ApiService? _instance;
   static Dio? _dio;
   static PersistCookieJar? _cookieJar;
